@@ -139,7 +139,9 @@ dialog button[data-close]{position:absolute;top:5px;right:10px;width:42px;paddin
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 #mediaProgress{position:fixed;top:calc(var(--bar) + 5px);right:14px;z-index:14;display:flex;align-items:center;gap:10px;background:#241b36ef;color:#fff5f1;border-radius:14px;padding:5px 12px;font-size:12px;pointer-events:none}
 #mediaProgress button{color:#ffccdc;padding:4px;min-height:34px;pointer-events:auto}
-body:has(#screen.full) #mediaProgress{top:58px}
+body:has(#screen.full) #mediaProgress{top:57px}
+body:has(#screen.full) #mediaProgress:has(button[hidden]){top:15px;left:50%;transform:translateX(-50%);width:max-content;max-width:40vw;overflow:hidden;white-space:nowrap;background:transparent;font-size:11px;color:#ddd8e3;padding:4px}
+@media(max-width:365px){body:has(#screen.full) #mediaProgress:has(button[hidden]){display:none}}
 @media(max-width:830px){body:not(:has(#screen.full)) #mediaProgress{top:auto;bottom:calc(76px + env(safe-area-inset-bottom));right:12px}}
 
 </style>
@@ -229,6 +231,6 @@ window.openingError=function(){
   el.querySelector('button').hidden=false;
 };
 setTimeout(window.openingError,12000);
-</script><script src="editor.js?v=5a48c8c1e9bf235b" onerror="openingError()"></script>
+</script><script src="editor.js?v=78b30ad670c8434c" onerror="openingError()"></script>
 </body>
 </html>
