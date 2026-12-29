@@ -137,6 +137,10 @@ dialog button[data-close]{position:absolute;top:5px;right:10px;width:42px;paddin
   .crop-preview{width:min(100%,240px);margin:auto}
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+#mediaProgress{position:fixed;top:calc(var(--bar) + 5px);right:14px;z-index:14;display:flex;align-items:center;gap:10px;background:#241b36ef;color:#fff5f1;border-radius:14px;padding:5px 12px;font-size:12px;pointer-events:none}
+#mediaProgress button{color:#ffccdc;padding:4px;min-height:34px;pointer-events:auto}
+body:has(#screen.full) #mediaProgress{top:58px}
+@media(max-width:830px){body:not(:has(#screen.full)) #mediaProgress{top:auto;bottom:calc(76px + env(safe-area-inset-bottom));right:12px}}
 
 </style>
 
@@ -157,8 +161,8 @@ dialog button[data-close]{position:absolute;top:5px;right:10px;width:42px;paddin
     <path d="M49 51C17 32 41 23 49 34 57 23 81 32 49 51Z" fill="#b54a73"/>
   </svg>
   <h1>Membuka suratmu…</h1>
-  <p>Sebentar ya, foto dan videomu sedang dimuat.</p>
-  <button hidden>Coba lagi</button>
+  <p>Menyiapkan editor…</p>
+  <button hidden onclick="location.reload()">Coba lagi</button>
   <noscript>Aktifkan JavaScript untuk membuka editor ini.</noscript>
 </div>
 <div id="workspace" hidden>
@@ -172,6 +176,7 @@ dialog button[data-close]{position:absolute;top:5px;right:10px;width:42px;paddin
     <button type="button" id="finish" class="accent" data-icon="send">Kirim draf</button>
   </div>
 </header>
+<div id="mediaProgress" hidden role="status"><span></span><button type="button">Coba lagi</button></div>
 <div id="reviewBanner" hidden>Salinan untuk ditinjau. Perubahan di sini tidak tersimpan otomatis. <button id="saveReview">Unduh HTML final</button></div>
 <main>
   <nav aria-label="Bagian surat"><p class="kicker">Bagian surat</p><div id="steps"></div></nav>
@@ -215,6 +220,15 @@ dialog button[data-close]{position:absolute;top:5px;right:10px;width:42px;paddin
 </dialog>
 <div role="status" id="status"></div>
 </div>
-<script type="module" src="editor.js?v=9aafcb6e7e1e17b1"></script>
+<script>
+window.openingError=function(){
+  var el=document.getElementById('opening');
+  if(!el||!el.querySelector('button').hidden)return;
+  el.querySelector('h1').textContent='Editor belum terbuka';
+  el.querySelector('p').textContent='Coba lagi atau buka tautan lengkap di Safari atau Chrome.';
+  el.querySelector('button').hidden=false;
+};
+setTimeout(window.openingError,12000);
+</script><script src="editor.js?v=2348dfe903c21178" onerror="openingError()"></script>
 </body>
 </html>

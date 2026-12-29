@@ -1,5 +1,156 @@
+(async function(){'use strict';
+// Network requests are independent of opening the editor and sending a draft.
+function deadline(operation,ms){
+  let timer;
+  const timeout=new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('Timeout')),ms)});
+  return Promise.race([operation,timeout]).finally(()=>clearTimeout(timer));
+}
+function mediaStore(files,key){
+  const loading=new Map(),loaded=new Map(),failed=new Map(),bar=document.getElementById('mediaProgress');
+  const label=bar.querySelector('span'),retry=bar.querySelector('button');
+  let finished=0;
+  function update(){
+    const count=loading.size;
+    bar.hidden=!count&&!failed.size;
+    retry.hidden=!failed.size;
+    label.textContent=failed.size?failed.size+' file belum termuat.':
+      'Memuat media '+finished+' / '+(finished+count)+'…';
+  }
+  async function readAsset(id){
+    const controller=new AbortController();
+    let timer;
+    const keepAlive=()=>{
+      clearTimeout(timer);
+      timer=setTimeout(()=>controller.abort(),15000);
+    };
+    keepAlive();
+    try{
+      const meta=files[id];
+      const response=await fetch(meta.url,{signal:controller.signal,credentials:'omit',referrerPolicy:'no-referrer'});
+      if(!response.ok)throw Error('Media unavailable');
+      const bytes=new Uint8Array(meta.size+28);
+      if(response.body?.getReader){
+        const reader=response.body.getReader();
+        let offset=0;
+        while(true){
+          const {done,value}=await reader.read();
+          if(done)break;
+          bytes.set(value,offset);offset+=value.length;keepAlive();
+        }
+        if(offset!==bytes.length)throw Error('Incomplete download');
+      }else bytes.set(new Uint8Array(await response.arrayBuffer()));
+      const plain=await crypto.subtle.decrypt({
+        name:'AES-GCM',iv:bytes.subarray(0,12),additionalData:new TextEncoder().encode('surat-media-v1:'+id)
+      },key,bytes.subarray(12));
+      if(id==='layout')return JSON.parse(new TextDecoder().decode(plain));
+      const blob=new Blob([plain],{type:meta.type});
+      return {blob,url:URL.createObjectURL(blob)};
+    }finally{clearTimeout(timer);}
+  }
+  function acquire(id){
+    if(loaded.has(id))return Promise.resolve(loaded.get(id));
+    if(loading.has(id))return loading.get(id);
+    if(!loading.size)finished=0;
+    const job=readAsset(id).then(value=>{
+      loaded.set(id,value);finished++;return value;
+    }).finally(()=>{loading.delete(id);update();});
+    loading.set(id,job);update();
+    return job;
+  }
+  function apply(id,put){
+    if(loaded.has(id)){put(loaded.get(id));return;}
+    if(failed.has(id)){failed.get(id).add(put);return;}
+    acquire(id).then(put,()=>{
+      if(!failed.has(id))failed.set(id,new Set());
+      failed.get(id).add(put);update();
+    });
+  }
+  retry.onclick=()=>{
+    const waiting=Array.from(failed.entries());failed.clear();
+    for(const [id,list] of waiting)for(const put of list)apply(id,put);
+    update();
+  };
+  const has=(id,type='')=>typeof id==='string'&&id.startsWith('sl-asset-')&&!!files[id]?.type.startsWith(type);
+  function bind(el,field,id){
+    const token='source'+field;
+    if(!has(id)){delete el.dataset[token];el[field]=id;return;}
+    el.dataset[token]=id;
+    apply(id,value=>{
+      if(el.dataset[token]===id&&el.isConnected)el[field]=value.url;
+    });
+  }
+  function mount(container){
+    for(const el of container.querySelectorAll('[data-pending-src],[data-pending-poster]')){
+      for(const field of ['poster','src']){
+        const attr='data-pending-'+field;
+        if(!el.hasAttribute(attr))continue;
+        const id=el.getAttribute(attr);el.removeAttribute(attr);
+        if(el.tagName==='VIDEO'&&field==='src'&&window.IntersectionObserver){
+          const observer=new IntersectionObserver(rows=>{
+            if(rows.some(r=>r.isIntersecting)){observer.disconnect();bind(el,field,id);}
+          },{rootMargin:'200px'});
+          observer.observe(el);
+        }else bind(el,field,id);
+      }
+    }
+  }
+  function preview(id,callback){apply(id,value=>callback(value.url));}
+  // The preview can only request assets already declared by this letter.
+  window.suratPreview={mount,has,preview};
+  function decorate(doc){
+    const css=doc.getElementById('letter-style')?.textContent;
+    const portrait=doc.defaultView.matchMedia('(max-aspect-ratio: 1/1)');
+    const backgrounds=Array.from(css.matchAll(/#night\s*\{[^}]*var\(--(sl-asset-\d+),/g),m=>m[1]);
+    const shown=new Set();
+    function paint(id){
+      if(!id||shown.has(id))return;
+      shown.add(id);
+      preview(id,url=>doc.documentElement.style.setProperty('--'+id,'url("'+url+'")'));
+    }
+    const background=()=>paint(backgrounds[portrait.matches?1:0]);
+    background();
+    portrait.addEventListener('change',background);
+    const fallback=css.match(/span\.photo:where[^}]*var\(--(sl-asset-\d+),/)?.[1];
+    const paintScene=()=>{
+      if(doc.querySelector('.mail-art'))paint(css.match(/\.mail-art\s*\{[^}]*var\(--(sl-asset-\d+),/)?.[1]);
+      if(doc.querySelector('.photo:not(.framed,.video-still)'))paint(fallback);
+    };
+    paintScene();
+    new MutationObserver(paintScene).observe(doc.getElementById('stage'),{subtree:true,childList:true});
+  }
+  function layout(whenReady){
+    apply('layout',template=>{
+      const before=template.before.replace('<style>','<style id="letter-style">')
+        .replace(/url\('(sl-asset-\d+)'\)/g,'var(--$1,none)')
+        .replace('</head>','<script>window.letterAssets=parent.suratPreview;<\/script></head>');
+      whenReady({before,after:template.after});
+    });
+  }
+  async function inline(id){
+    const {blob}=await acquire(id);
+    return new Promise((resolve,reject)=>{
+      const reader=new FileReader();
+      reader.onload=()=>resolve(reader.result);reader.onerror=reject;
+      reader.readAsDataURL(blob);
+    });
+  }
+  async function exportLetter(source){
+    const template=await acquire('layout');
+    const refs=new Set((template.before+template.after).match(/sl-asset-\d+/g)||[]);
+    const config={...source,memories:source.memories.map(m=>({...m}))};
+    for(const entry of config.memories)for(const prop of ['photo','video'])if(has(entry[prop]))refs.add(entry[prop]);
+    const encoded={};
+    await Promise.all(Array.from(refs,id=>inline(id).then(value=>{encoded[id]=value})));
+    for(const entry of config.memories)for(const prop of ['photo','video'])if(has(entry[prop]))entry[prop]=encoded[entry[prop]];
+    const fill=text=>text.replace(/sl-asset-\d+/g,id=>encoded[id]);
+    return {before:fill(template.before),after:fill(template.after),config};
+  }
+  return {has,mount,layout,decorate,exportLetter};
+}
+
 // The invitation key stays in the URL fragment. Published files contain no key.
 const encoder = new TextEncoder();
+const structuredClone=globalThis.structuredClone || (obj=>JSON.parse(JSON.stringify(obj)));
 const message = document.getElementById('opening');
 const q = id => document.getElementById(id);
 
@@ -24,18 +175,11 @@ async function openEditor() {
       key,bytes.subarray(12));
     return JSON.parse(new TextDecoder().decode(plain));
   }
-  const packageName='letter.bin?v=9971abbdb947314b';
-  let content;
-  try{
-    const response=await fetch(packageName,{credentials:'omit',referrerPolicy:'no-referrer'});
-    if(!response.ok)throw Error();
-    content=new Uint8Array(await response.arrayBuffer());
-  }catch{
-    fail('Surat belum bisa dimuat','Periksa koneksi internetmu, lalu coba lagi.');
-  }
+  const content=Uint8Array.from(atob('cKJPhYMb3EjBf/S5CAxeR0XYnn/QjV5MQ4SaE1Gd2qDjGvlJ8R5+AMtyCRcaEVnnBwmxLSMZFpMnLKAG5+Ti1LpXTV87D6RsDYA6ohZ+y7q09/63RN3BvE/FPvYcYPu9SlgM04e9t0StV9QCoNjZr8jN0sZVVsPx9CY0Nu2uPbxCvnfSGW6PAG++vwATiPGRKalbUQbBpaISdxV5UYHXUrtmE7dldcGcwIN1hiksttOm0cO444Z4c5OaLv+gi63XdersbhedfCLLtBc3vLmLMw3nI9KRHvJX7NsHbxUmVJcWRGPF5tQmcU1kYO/AcAzFaDyDVxld14vlruVPHRfvKjRyF3dXcKP6DapizXRbaQjE7O0RxCg+g008I3dMys6owVpX+jIEWyEmgcnBTge1uuMBFikp13uKcdrqlY9+cGHui1ECvlTNh37LuxFfkxREMxSEaLy9YdYyyjNQXGzq4iYepI3ahmnweguCX+kbtKpkjlq3XkMSfK5lJ2t6mtvicMVE4AdabjPsxif+WNC22ekOYAhjQ/48Ys29yFK5c8vy0YU1cOjF2zVjggqSAPvPPoEm6eIIxPBckECVJuTb690TwiLPfFCCWOMmAlhZzeeIByv4I2lst5s4p6Ym+ktSg11eBWnTILRvrgIkmmoxJVh5PYEmkxhJS5j0nusW3HUTSI90vxetrOGw2P3Fpxas/ocnXAJG2WM8wCuVDWQ/BLcl32l5pvjN/2dQ1c6IOaGQokYT3LIwUhVECcaNRKQ7aD+UZ2JT1KPr8S3lsaFPQzfSzxaaWnpj7+Hf20klabhvPOFraAYVZZLj0E7A9LAjv56G+9XHHUx6TkzxfCxqKXpk/SVG7FyRndF7S2R/5pfC6aqSPychKEG3KElGBY+azbIJ3FqnlWQJ/pzXwb/9jjOh4DdJrLhKFOA7v2xHdLhSt8aQ90CmaNYpESN5+IM5j6sPx1oM/VUHFv2uBkCDxAeJQiFaDNroRXtxPx9/JPAI49hS9V5ZHVJLtC03jNObUG+uVSCHDBJQTQ8AszvelXcshSaIA0Xj6L5IRGdjfWhGXJBccORiuyl/em3sEDvIJ1sVXjXxvMY5NDvAHhGEfkOWcDGU7IaGHjHgFb+1SPynSA2Ew261E+pjpjQYbepb2mjcoCXXGPBP2gmzMqxudbXo8hVd/kTn/28tPwYLPTI+SPD6rqEZijqH27lVf40VoeVmaeO0qz/EfqiTHzLctcOgtSi3y7XhLM0hxw6h3BpIg8XwckHYKP35yvs6XECElZEWYvaQk9Qhm+8Oh1kXbvTT86cum2ISsMn62NOeFtIMVj1rrIJ+iWvyS+TPqrKEbmC3SiWrIo6vp+ofEnOlj9q8J7bTTFNg/CgixMQm3F8bbBc1doczNWzcAK3RZIF3nXHjiLQy2duDKkdjRepqhsoJw9SVeL2DNf38ZlkrD9cBRG+HtKHEiDUNuMgvmwGvkw2aFt2DDa2gJ+PJ4ckEBh7v9LEJii0ZsO4Uf7dEcSXnnyFhzUo/ZzI5hJTvAcIUdhxd+jG9rvWrCGIx52zzC11I4NM5dpEBnE2Ea70Ed7DC0tc5fsOeo3K19+V0VcmKEJuHAUjjl7cEUaMUDo8TF6qZfczniyiseZ+A5mUqONj+dyn94v9+QelRC65tpbzZg0/7azhcFQ86fj/6jA0t6gv+KyjdOY/YEyzVEoaTbq5ryk/xvdRh3fQeX4K+Z78c0wfzg4ymXedTtKaKkkt3ialUU3tghNwLGaszsH+AUb+RGlEXc0YORlwRlA4K96A0voW2eaaWaZUXzdW+QGZKgwuIOqF5AMNfRe1YzFNEjyXl0HeSSxuXGW91MfUyhDfzNeLsrHXbDZRrVKf8C7QwwWByi4YRtQc5V68RmI8XYva0m0FvzvfbGIaDS6wFNsVhqFYjPCkmXEllDRawC+97bYFCQedofh4fblHYIh4fxbLEzp6sJ6H+AL3xA/L4Y9JFOVUc2b691V5J1zu1BzRMmyU/F01NqsgrcLCMI0rXIpr6WF0h9oqMLgVh1IcQFYaU4RmrgEfPi8TeVNCGMPFBQ49GG8m7hw364oyRJvfJwi063iT9Hc/gcRpmec5ZVcst6r9H+Gn3W8pygdCwPs1vYDMJw0qIHvPRhqad8bqHDuBUbf+LDpqZIwIYxdZk4WmfMAwWn79eCBpiwtEX9II1L+uFtL0qJrf2ai08fkewoBdOF7zxqYk2pKGktL/xbQflnAw3ZvYtbCsvJW2RV710gbi9MMdUcqn2Z48QLCTRzwfELgLQ4/D0cF7XXTWAyminON/mEddtK8/gMeAr92Ltw19/n0+RSPmJ4PVxQP2TxA9V3C49ZH+3t+a9DLeHaiFgc/EZ7cDIDiLC97aFNYYZ4HLsrEmfl5ZCUQjIsoq0gF7Z4dwzVMduen/8d25mIqHTYsaRTnU69U1/y2hIQgxfDF4PFMAWfq5PJjBrqFAbyF32b7Erw62NQLqmMngUCFXsnmv1YnUl3Oagh1+sA1t6uj77KrlEMQHOcbuZWBUkvpmzIdsKEPRd4NRBpO4DEjKMdq2o5CP0pBqQM5fBbmttt8eIEGcl45OioaxC91kI8Ueh2ITC/9PCAZrMFzda6VZqI5d7dQM8xVGlSsfjl0kxN4f90/3gihwCT310YfmMhUFwEPFLEPvsvdO4ah84BNm7oaAif7GTlFAroJskPjgOqQ7gNrMfHzWgx7Ot+JEUyoQQGxjHK1kY9E53JjiTtgqqFoWFu2xtolz9scKwl6f1O/rvfffOut5TRbVklXznK6rRxrTJ7gkO+3njmArNsFTmSE3tI32J7aVJ7uLVAuElI0U0TJmDLqcXzLIG1pgVTdPERTJxt/gCHsz5W5i9+7WBxyzdJk1KXmXFTyBgHBqnQh9FBoqbwFeD+g5jYNfaZsIeamFpGKixouGzQqRQ1ZpL9MHX4Q6QTkCne7djyjAIf3lK1mj2S5BbzsqNFhDc81sUT/ubCvIRSo8ERrOXvcn1U/FT+f1+bwI68gJiYVr25nOOPkAR1U9JnZKuVG8kLQlLnfg5AqmAm9XFjX8ndkGVk3LIroRFBgKOfgQ9M03HU29CzNXjdFLB+PSrjMESu/FH+bLfAArpAdPpedJIbYTJSOS4OEDGykCOz6XeT1rx2jF85IUu6AI89g0UqI/CtrBhQTAATosrJbBti13lgsIcQPRDgBB0fR0cHYvA4sdOCIQoT6WzlXW1SA6amJABjq6w6HNsvc7RgOY0p8GIriXCJYwmKWsOjyR/2rsg1hhm5KXs/AacgN43oMsyrqPJsAIjDH2AqNDBUHdtM2JBnqLYVRWoaZu1f/U6ELj61a2QFvKAUa8jIKtv0x7F3clxJNMoyChM2ujn4vCKIzm+NF5MI0GILff6KmvC5bTDrXGcISQE/AGWVHe0rqruL9hKnk6VXBnpRp2DwWiTWjr0FQcoXGHDmaMCCF9v7vCQwH5kd52NarH+yJdGR45yEmmHjLI4F7Pco8FSoLdVURgaOT9mCo6pNNCKxuDTUD15m95pzxSGJyn1GjouD19J3CwPx7vDcmtbYtQhc0TQayI0ZHPMdKoWR80P7d17XW2eN7mqJaBokMyrXOIokAj4s8yKG3Bpr+vgmEWffOlUen5wHXDxrQrSkN8FFDAdLUn2vPkjuEKRZUz0GgXkr/521qWIKXGNXClnFEliN327vCF7OCpPwE3YjXK7Z3UES2xADmK8fg/L0ZXGIA8ZAoynHw7M4gbLCeDN8OAsUW821mbrhQH1SEm5treRd0APvfOQ52U78N5ADKofdVdEaYrGT1BZCam7GQEIRAsfx1CyspsK1bNaslDnpVNWFY2HTEqJzxHWYGTnUo4G7MGsOlXJwgaBNXXTfJ3PDSluU/8vKZUnHZ49loR433jPQVcHV8MJTQ56xn5z/T/D+6IZcZUm2PIGYBC3G8IjacXy8zYGO7QGoH0taVe8rGQa14LPzHM0fYEgU7iwdSBCo7Gej4+v4eNOp0ydF6Q+KgfblxeAaYZCmJXkWsS8mVxkRmraf2zHHUzaUpin9etmLj2xaBvxfojYuszXkOe2OYW6i1u96/lKx3L7pGYc0MyVz/FZwiGCWN96g+hNbAibdUxu8kGuv5LV1vEcfpfdbDgQtc22i17z9mUZAxpcCUeJ2egyFfi5Gdpu0bFRsI8KIkUpw16rgjnj64A3tnY2Iye+G90qSWCDkMByWADAs9MnvT3gbRP0n+JTKCgJEjUYTj4tDQiBn00Au42uG2wWEwBeHyrZHEe7uGN3PpMx0L4KWbLHG7GBNpOaIRA9Jhc0vbeMSrCGTQ5xX2iL8zwsnXucL2UmFWjPsFpulE6wcCFHPUz16S6LpTu5ewuHIPQFaje/zOM1HXHeI0L2U4BTfI4usB1IfEYoRDGT9RfznkEVDt1MUG/220vWSxDkfnJj8CMOZHX7+H97QJEJUY0esWl/HL8Wkb+YYdemXzzXj7bIRjpUGmIPAWAkYQiTZthdaXmvdcRt8B0KsS5Axy4EHwFjOTuBi7Yl182U7PMF+QJpvUX+c2QhXv1IcY0ZMN3DzDI28KiEFEnCL7igmWdsY5ovue8pD9DqgjgR/s4CiK/LZJ0sBH0PhEF0H+GvsugD36Bh4e+QIq2kSXkrGIq0UECRVKdDXcOIXnq8sb3v3XSNoWLkyiB1y/LOPFs6/V9To9SUQ4o5PbKBTz5xVimsIdiRpzuUvOTsWYGgvHz54b3m9AUOP8YSgIr/phVHrxE9UHR0bt8Jj/IJgWVh1a1Heom7jiW23P44OJG6vv2X6QRroVoONLr/xIsa8PZEsyP+QgDQqlrU92P8widmPFrT5AgPyab4G9s90BvK2etKD/eTpWm8TCVLB9J8aZcZ+RKNVo4iac878uvzH89aX39McUlLb8acrdU3fbakvQ1jdx3uDcV80+NkkgG8els7TzmX+5rx59UKBr5SFV5Lfubj6P3zEPWDjcSZZGdmYIfbxwdqWZEBHMqIS3+4R/UrJ9xXCpdAeJV+42obNQOJHaoM7er8nJD8mwfeT9FsAS6GSZyRJuCwHV+Mq2QdLFhdsHwxXSsEJRo3u0qguudCTFF9lQMV0g+7DleMT95uITGtFKM9miBrS6qx+Yeg8yPxM9teQSiqn3uHldMtpFsnvs3J1ZWIVcvwZTGDMxl34BIdhKzntGNNjLLcV/FDVOoaaad+TbdJAwVVWltYybyX20MgEvXdE1C/sq8au0yGwJ36+e+l/OsrUE2d5sDe37qsWvLyVY4pm3e01VC6D4R1Utbg8sVk8tVXHkh2mgfDQDCNN/GdgzeJ1bVNW1jZ+XHNRgggLRCStCvZzY2wWldWMBzm5wxh8olucL4IMDpBltbUPglae/nL/PWcJ3ovSFstemf+vFkocIf5MzJhK68/QPbPn0Z9CT7InB1DQkZEj/8kKTcGvaI3rwAEd/PZ+7JhSL717kdU6PtR1DnvFf9/QE5hADdaBJCsO/Sw+02BtoNxOAG5oLWB/BVNazVrt7FJS8UvOpQmrmiKmo4bLmbqUr6wki+R8YCQI2DqnK/UTvxFclyT9GXNt3yNivg0MEcU725MM5C5J312GXBU5n1p+o5Ren6Epc7hLZlpDJCpAa7wj2SBCdXQrPOHgSCJgG/5PRblFvI0LgUCt5uLqI3xa5wOFUTWXf2PQorgrA3RBTc30qvOuMdod68Ll+tNxJXihQDFpkl0SZANKlbmm7ypenksLH6H4DRiMnJOoWy2BIjDnpAYc6oXC66k6nPm6MjHGdMFS7OZlaWGuAx939Hyca6TeHqyM3Vchmfv+QgW0orpYboqrfiaYTrOt+SapJMtguR0WUVcwxOwcqT3IO2ZZ9n7B9E5jMuOwaQYwmsyZHVFXxLkCUbWfmlPvYiuWhO4nfQ78tv7W8Bl0a0PyHPZiQM9f9hUHd7Vquhl4VxHGeICexcl51e/bgl9WZ/GhdHU4lGcw11XVEXdrQGskqyi3KyMTE+B6rF0Q4jcFKEGsAeXEcTCyCD3UUIW1TIx/KfOqRTXJpRxkkW90ANaMCyoN9PsIlVqMaoWdtkbnpYbWOXR5no48Acfzk0ref+Ou9ShkXPm19EMTpUhb2Q51q6Gxab2lCTvn3/dYkY1tbS3cG09HB0C+DC8krOFsmYGY8FtZBCfLwYRn+8gtyCnmcA8+f901rq6genHCCFzQjZ/GE1BQvgMiYDcm6oRq8sLE7+wF7btcSo0x9XU3inE2GyY0Sm8owPwg5k6kylgL1gZSpkvQ1NF6okPn374Wdojt5pVZMw49FHezAt0pGoyMGraFKXN62qZS5JQXy/kUpSbnHF4LSs81CJ/w0vnfQI91rFENhc5kT26EZflPDVSbAbls/Beg5tSYcIi7lBVFvJM3WORVVX7br6JnzNmZFt6Ae5yfeWCjSBbkXOi6X+pJ9O/lzIk0lCyIhTWLNsGvfsusB3BGBv4qPg8fHdKQ1jQNbIUGk+kBb3NUUJ+nErSxiwPxM054YeswvAWJzal3xY/uqD4ETIGyXGKjYgcUEO/RKKEeR1DEspHkrtWKiYfm5xNnpEHFR6yFmx72DXPFhPF7X7kIFN2jrSmNj7xzXKDqT9bXFf+lWKH5TXFF4e94om8nC/l8EoC3WecCmTs3GEgeiTEQN0e8VAUEME9hw1EnhxBA76xJGi4ZyQ+Is5E9JW1vh+nnaX/kvu279AARCL4LhuJFElQxyyhLS5Tea2TYGUmOQnRBLbKbnbhqyYzBHWL90I+2mDq3eau5Gj9BEWGqJZKJSnwBmaiNhmxF8xZDCfFOemP4FKd6mPL7mAqJwjIZA=='),c=>c.charCodeAt(0));
   let kit;
-  try{ kit=await read(content,'letter-kit-v1'); }
+  try{ kit=await read(content,'letter-kit-v2'); }
   catch{ fail('Surat belum bisa dibuka','Coba salin lagi tautan lengkapnya dari pesan yang kamu terima.'); }
+  kit.assets=mediaStore(kit.files,key);
   const handoff=delivery(kit.config,key,fragment);
   if(copy!==undefined){
     try{handoff.review=await handoff.unpack(copy);}
@@ -107,7 +251,7 @@ function delivery(initial,key,fragment){
 async function localDrafts(initial,key,read){
   const status=q('draft');
   status.hidden=false;
-  const warn='Draf belum tersimpan. Pilih Simpan surat sebelum menutup halaman.';
+  const warn='Draf lokal tidak tersedia. Unduh atau kirim draf sebelum menutup.';
   const setup='Draf otomatis di browser ini';
   const context='letter-draft-v1', slot=location.pathname.split('/').filter(Boolean)[0] || 'editor';
   let db,recovered,available=true,revision=0,stored=0,timer;
@@ -136,18 +280,18 @@ async function localDrafts(initial,key,read){
     })};
   }
   try{
-    db=await new Promise((resolve,reject)=>{
+    db=await deadline(new Promise((resolve,reject)=>{
       const open=indexedDB.open('surat-lili-v1',1);
       open.onupgradeneeded=()=>open.result.createObjectStore('drafts');
       open.onerror=open.onblocked=()=>reject(Error());
       open.onsuccess=()=>resolve(open.result);
-    });
-    const bytes=await request(store=>store.get(slot));
+    }),2000);
+    const bytes=await deadline(request(store=>store.get(slot)),2000);
     if(bytes)recovered=media(await read(bytes,context),true);
     status.textContent=setup;
   }catch{
-    available=!!db;
-    status.textContent=db?'Draf sebelumnya tidak terbaca. Versi awal dibuka.':warn;
+    available=false;
+    status.textContent=db?'Draf lama tidak terbaca. Simpan salinan sebelum menutup.':warn;
   }
   async function commit(id,source){
     try{
@@ -205,6 +349,11 @@ const descriptions=[
 ];
 const get=id=>document.getElementById(id);
 const form=get('fields');
+const assets=kit.assets;
+function sourceFor(element,name,ref){
+  if(assets?.has(ref))element.setAttribute('data-pending-'+name,ref);
+  else element[name]=ref;
+}
 form.onsubmit=e=>e.preventDefault();
 function edited(){
   dirty=true;
@@ -267,7 +416,7 @@ function framing(row, item) {
   const wrap=add(row,'div','','crop');
   const view=add(wrap,'div','','crop-preview');
   const img=add(view,'img');
-  img.alt='Pratinjau bingkai foto'; img.src=item.photo;
+  img.alt='Pratinjau bingkai foto';sourceFor(img,'src',item.photo);
   const panel=add(wrap,'div');
   const shape=add(add(panel,'label','Bingkai'),'select');
   add(shape,'option','Persegi').value='square';
@@ -303,13 +452,13 @@ function collection(container,key,music) {
     file.type='file';file.accept=music?'audio/mpeg,.mp3':'image/png,image/webp,image/jpeg,video/mp4,.mp4';
     const prop=music?'src':item.video?'video':'photo';
     const render=()=>{edited();collection(container,key,music);};
-    if(item[prop]?.startsWith('data:')){
+    if(item[prop]?.startsWith('data:')||assets?.has(item[prop])){
       if(prop==='photo') framing(row,item);
       else {
         const media=add(row,music?'audio':'video');
         media.controls=true;media.preload='metadata';media.playsInline=true;
-        if(item.photo)media.poster=item.photo;
-        media.src=item[prop];
+        if(item.photo)sourceFor(media,'poster',item.photo);
+        sourceFor(media,'src',item[prop]);
       }
       action(row,music?'Pakai musik contoh':'Pakai ilustrasi',()=>{
         if(music)item.src=kit.config.tracks[i%kit.config.tracks.length].src;
@@ -365,6 +514,7 @@ function collection(container,key,music) {
     });
     addBtn.className='more';
   }
+  if(!container.hidden&&container===form.children[chapter])assets?.mount(container);
 }
 function populate() {
   form.replaceChildren();
@@ -429,8 +579,8 @@ function validate(draft) {
     ['newYear','apology','promise','yes','time'].every(name=>strings(draft[name],['title','text'])) &&
     group(draft.memories,['photo','caption','title']) &&
     draft.memories.every(m=>
-      (!m.photo||/^data:image\/(jpeg|png|webp);base64,/.test(m.photo)) &&
-      (m.video===undefined||typeof m.video==='string'&&m.video.startsWith('data:video/mp4;base64,')) &&
+      (!m.photo||assets?.has(m.photo,'image/')||/^data:image\/(jpeg|png|webp);base64,/.test(m.photo)) &&
+      (m.video===undefined||assets?.has(m.video,'video/')||typeof m.video==='string'&&m.video.startsWith('data:video/mp4;base64,')) &&
       (m.frame===undefined||Array.isArray(m.frame)&&m.frame.length===3&&
         m.frame.every((v,i)=>Number.isFinite(v)&&(i===2?v>=100&&v<=300:v>=0&&v<=100)))) &&
     group(draft.tracks,['title','artist','src']) &&
@@ -460,6 +610,7 @@ function selectPart(index){
     get('steps').children[i].toggleAttribute('aria-current',i===index);
   });
   get('sections').value=index;
+  assets?.mount(form.children[index]);
   get('prev').disabled=!index;
   get('next').disabled=index===7;
   get('advance').textContent=index===7?'Kirim untuk finalisasi':form.children[index+1].dataset.title;
@@ -480,20 +631,24 @@ form.addEventListener('focusin',event=>{
   follow(event.target);
   refreshView(false);
 });
-function createLetter(check=true){
-  const bad=check&&form.querySelector(':invalid');
+function checkForm(){
+  const bad=form.querySelector(':invalid');
   if(bad){
     if(get('fileDialog').open)get('fileDialog').close();
     selectPart([...form.children].indexOf(bad.closest('section')));
     const parent=bad.closest('details');if(parent)parent.open=true;
-    bad.focus();bad.reportValidity();return null;
+    bad.focus();bad.reportValidity();return false;
   }
-  const value=JSON.stringify(data).replaceAll('<','\\u003c');
-  return new Blob([kit.before,value,kit.after],{type:'text/html;charset=utf-8'});
+  return true;
+}
+function createLetter(template=kit,config=data){
+  const value=JSON.stringify(config).replaceAll('<','\\u003c');
+  return new Blob([template.before,value,template.after],{type:'text/html;charset=utf-8'});
 }
 frame.onload=()=>{
   if(!frame.contentWindow?.previewLetter)return;
   ready=true;
+  assets?.decorate(frame.contentDocument);
   if(currentUrl)URL.revokeObjectURL(currentUrl);
   currentUrl=null;
   refreshView();
@@ -502,8 +657,13 @@ function refreshView(typing=false){
   if(!wide.matches&&!screenPanel.classList.contains('full'))return;
   if(!ready){
     if(currentUrl)return;
-    currentUrl=URL.createObjectURL(createLetter(false));
-    frame.src=currentUrl;return;
+    currentUrl='pending';
+    const setup=template=>{
+      currentUrl=URL.createObjectURL(createLetter(template));
+      frame.src=currentUrl;
+    };
+    if(assets)assets.layout(setup);else setup(kit);
+    return;
   }
   // Pass only field data to the existing preview, keeping music and fonts loaded.
   const snapshot={...data,words:{...data.words},tracks:data.tracks.map(t=>({...t}))};
@@ -536,11 +696,18 @@ function download(blob,name){
   a.download=name;a.href=url;a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
 }
 get('files').onclick=()=>get('fileDialog').showModal();
-get('saveReview').onclick=get('save').onclick=()=>{
-  const file=createLetter();if(!file)return;
-  download(file,'Surat-Tahun-Baru.html');
-  get('fileDialog').close();dirty=false;
-  tell('Surat-Tahun-Baru.html siap diunduh.');
+get('saveReview').onclick=get('save').onclick=async()=>{
+  if(saving||!checkForm())return;
+  get('fileDialog').close();
+  busy(1);get('saveReview').disabled=true;
+  try{
+    const template=assets?await assets.exportLetter(structuredClone(data)):null;
+    const file=template?createLetter(template,template.config):createLetter();
+    download(file,'Surat-Tahun-Baru.html');
+    if(!assets)dirty=false;
+    tell('Surat-Tahun-Baru.html siap diunduh.');
+  }catch{tell('Ada media yang belum termuat. Coba unduh lagi setelah koneksi stabil.');}
+  finally{busy(-1);get('saveReview').disabled=false;}
 };
 function openDraft(incoming,review=false){
   if(!validate(incoming))throw Error('Invalid letter');
@@ -576,16 +743,19 @@ get('restart').onclick=()=>{
   get('fileDialog').close();tell('Versi awal sudah terbuka.');
 };
 get('finish').onclick=async()=>{
-  const file=createLetter();if(!file)return;
+  if(!checkForm())return;
   const copy=get('copy'),share=get('sendShare'),attachment=get('attachment'),method=get('method');
   copy.hidden=share.hidden=attachment.hidden=get('manual').hidden=true;
   get('privacy').textContent='';
   method.textContent='Menyiapkan salinan draf…';
   get('ship').showModal();
   let packet;
-  try{packet=await handoff?.pack(data);}catch{}
+  try{packet=await handoff?.pack(data);}catch{
+    method.textContent='Draf belum bisa dibuat. Coba lagi atau unduh surat HTML lewat menu File.';
+    return;
+  }
   const url=packet?.url;
-  const sendFile=packet?.file||new File([file],'Surat-Tahun-Baru.html',{type:'text/html'});
+  const sendFile=packet?.file||new File([createLetter()],'Surat-Tahun-Baru.html',{type:'text/html'});
   const payload=url?{title:'Surat Lili',text:'Draf suratku sudah siap untuk dicek.',url}:{files:[sendFile]};
   if(url){
     method.textContent='Salin tautan ini dan kirim lewat chat ke pembuat website. Tautan berisi salinan draf saat ini. Kalau ada perubahan lagi, kirim tautan baru.';
@@ -622,4 +792,5 @@ if(handoff?.review){
 }else populate();
 
 
-message.remove();q('workspace').hidden=false;
+message.remove();q('workspace').hidden=false;performance.mark('editor-ready');
+})().catch(window.openingError);
