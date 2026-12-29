@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#101936">
+<meta name="robots" content="noindex,nofollow,noarchive">
+<meta name="referrer" content="no-referrer">
+<title>Personalize · Surat tahun baru</title>
+<style>
+  *{box-sizing:border-box}
+  :where(label,details,.row){min-width:0;overflow-wrap:anywhere}
+  input,textarea,select,button,summary{scroll-margin-top:100px}
+  [hidden]{display:none!important}
+  .toolbox{background:transparent}
+  .toolbox summary{font:600 15px system-ui,sans-serif;padding:14px 0}
+  #draft{font-size:14px;color:#713553;font-weight:600;min-height:22px}
+  #look{position:fixed;inset:0;max-width:none;max-height:none;width:100%;height:100dvh;margin:0;padding:0;background:#091637;border:0}
+  #look[open]{display:flex;flex-direction:column}
+  #look iframe{width:100%;flex:1;min-height:0;border:0}
+  #look form{display:flex;justify-content:center;padding:8px 0 max(8px,env(safe-area-inset-bottom))}
+  body:has(#look[open]){overflow:hidden}
+  :root{font:16px/1.55 system-ui,sans-serif;background:#f9f3f0;color:#32243e}
+  body{margin:0}
+  main,.bar{width:min(740px,92%);margin:0 auto}
+  main{padding:32px 0 78px}
+  h1,h2,p{margin:0}
+  h1,h2{font:normal 39px/1.2 Georgia,serif;margin-bottom:12px}
+  h2{font-size:24px}
+  header{position:sticky;top:0;background:#111a3b;color:white;z-index:1}
+  .bar{padding:15px 0;display:flex;align-items:center;gap:10px}
+  .bar strong{margin-right:auto;font:italic 21px Georgia,serif;color:#ffcfdd}
+  button{border:1px solid #bca0ac;padding:10px 17px;background:#fff9f7;color:#562342;cursor:pointer;font:600 14px system-ui,sans-serif;border-radius:30px;min-height:42px}
+  button:hover{background:#f7dae0}
+  button:disabled{opacity:.45}
+  #save{background:#ffcedc;border-color:#ffcedc}
+  #preview{background:transparent;color:white}
+  summary{font:normal 23px Georgia,serif;padding:20px 4px;color:#602943;cursor:pointer}
+  details{margin-top:16px;padding:0 20px 4px;background:#fffdfb;border:1px solid #e0d1d0;border-radius:16px}
+  details[open]{padding-bottom:22px}
+  details[open] summary{border-bottom:1px solid #e8dedd;margin-bottom:12px}
+  label{display:block;margin-top:14px;font:600 14px/1.6 system-ui,sans-serif;color:#432b46}
+  input,textarea,select{display:block;margin-top:5px;width:100%;background:white;color:#231f3c;font:400 16px/1.5 system-ui,sans-serif;padding:10px 12px;border:1px solid #cdbcc2;border-radius:9px}
+  textarea{resize:vertical;min-height:90px}
+  input[type=file]{padding:7px;white-space:normal;overflow-wrap:anywhere}
+  input::file-selector-button{cursor:pointer;border-radius:5px;border:none;background:#fce6ea;padding:7px 12px}
+  p,small{line-height:1.55;color:#61566c}
+  small{font-size:14px;display:block;margin:8px 0}
+  .row{border-bottom:1px dashed #d8bfc9;padding:12px 0 24px;margin-bottom:18px}
+  .row button{margin-top:14px;margin-right:10px}
+  .row video{width:min(100%,330px);max-height:280px;display:block;margin-top:12px;border-radius:6px;background:#0a1433}
+  .crop{display:grid;grid-template-columns:minmax(0,220px) 1fr;align-items:center;gap:20px;margin-top:16px}
+  .crop-preview{width:100%;aspect-ratio:1;border-radius:7px;overflow:hidden;background:#182142}
+  .crop-preview img{display:block;width:100%;height:100%;object-fit:cover}
+  .crop label{margin-top:4px}
+  .crop input{padding:0;accent-color:#903855;border:0;margin-inline:0;height:25px}
+  @media(max-width:530px){.crop{grid-template-columns:1fr;gap:10px}.crop-preview{max-width:225px;justify-self:center}}
+  .row audio{max-width:100%;margin-top:12px;display:block}
+  .row b{font:italic 20px Georgia,serif;color:#962c54}
+  .files{margin:14px 0;font-size:15px}
+  .files label{font-size:15px}
+  #status{position:fixed;left:50%;transform:translateX(-50%);width:min(90%,650px);padding:13px 18px;bottom:16px;border-radius:10px;background:#181632;color:white;text-align:center;box-shadow:0 4px 18px #35265033}
+  #status:empty{display:none}
+  @media(max-width:550px){.bar strong{display:none}.bar{justify-content:center}.bar button{flex:1;padding:8px}h1{font-size:31px}details{padding-inline:15px}}
+</style>
+
+<style>
+ #opening{display:grid;align-content:center;justify-items:center;text-align:center;min-height:95svh;max-width:440px;width:88%;margin:auto}
+ #opening p{max-width:355px;margin:4px auto 24px}
+ #opening h1{font:normal 32px/1.12 Georgia,serif;color:#602943;margin:18px 0 8px}
+ #opening svg{width:94px;height:76px;filter:drop-shadow(0 10px 11px #74394e21)}
+ #opening button{background:#ffcedc}
+</style>
+</head>
+<body>
+<div id="opening" role="status">
+  <svg aria-hidden="true" viewBox="0 0 98 74" fill="none" stroke="#9d536d" stroke-width="1.6" stroke-linejoin="round">
+    <rect x="5" y="9" width="88" height="58" rx="5" fill="#fff9f6"/>
+    <path d="M6 65 44 33q5-4 10 0l38 32" fill="#ffe5eb"/>
+    <path d="M6 11 45 43q4 3 8 0l39-32" fill="#ffd8e3"/>
+    <path d="M49 51C17 32 41 23 49 34 57 23 81 32 49 51Z" fill="#b54a73"/>
+  </svg>
+  <h1>Membuka suratmu…</h1>
+  <p>Sebentar ya, foto dan videomu sedang dimuat.</p>
+  <button hidden>Coba lagi</button>
+  <noscript>Aktifkan JavaScript untuk membuka editor ini.</noscript>
+</div>
+<div id="workspace" hidden>
+
+<header><div class="bar"><strong>My little letter</strong><button type="button" id="preview">Lihat hasil</button><button type="button" id="save">Simpan surat</button></div></header>
+<main>
+<h1>Surat tahun barumu</h1>
+<p>Buka tiap bagian dan tulis dengan gayamu sendiri. Cek hasilnya lewat <b>Lihat hasil</b>, lalu pilih <b>Simpan surat</b> untuk mengunduh <b>Surat-Tahun-Baru.html</b>.</p>
+<p class="files" id="instructions">Kirim hanya file suratnya ke penerima. Simpan sebelum menutup editor agar perubahanmu tidak hilang.</p>
+<p id="draft" role="status" hidden></p>
+<details class="toolbox"><summary>Buka surat tersimpan atau mulai ulang</summary>
+<label>Buka surat yang pernah kamu simpan<input id="load" type="file" accept=".html,text/html"></label>
+<small>File yang kamu buka akan menggantikan isi editor. Foto, video dan musik yang kamu pilih diproses di perangkat ini. Jawaban penerima hanya tampil di layar mereka.</small>
+<button type="button" id="restart">Kembali ke versi awal</button>
+</details>
+<form id="fields"></form>
+</main>
+<dialog id="look" aria-label="Pratinjau surat">
+  <iframe title="Surat tahun baru"></iframe>
+  <form method="dialog"><button>Kembali ke editor</button></form>
+</dialog>
+<div role="status" id="status"></div>
+</div>
+<script type="module" src="editor.js?v=9482ad96e6cf2946"></script>
+</body>
+</html>
