@@ -1,0 +1,47 @@
+.promise:has(.ring-scene){justify-content:center}
+.promise:has(.ring-scene) h1{margin-top:6svh}
+.ring-scene{display:flex;flex-direction:column-reverse;flex:1;position:relative;isolation:isolate;justify-content:end}
+.ring-scene:after{position:absolute;content:'';height:29px;bottom:13%;width:160vw;left:-38vw;transform:rotate(-1.2deg);border-top:2px solid #efe9e5;background:#161217;z-index:-1}
+.jewel-box{width:min(105%,490px,57svh);display:block;position:relative;align-self:center;touch-action:none;transform-origin:50% 89%;transform:translateX(15%) scale(.46);transition:transform 1.18s cubic-bezier(.25,.75,.25,1);margin-bottom:8%}
+.jewel-box:active{opacity:1}
+.open-box .jewel-box{transform:scale(1)}
+.ring-hint{max-width:32ch;margin:12px 0 auto;line-height:1.55;white-space:pre-line}
+.ring-scene:not(.open-box) .box-lid{transform:translateY(calc(var(--lift,0) * -100px)) scaleY(calc(1 - var(--lift,0) * .3))}
+.jewel { display:block; width:100%; overflow:visible }
+.jewel .box-lid,.jewel .inner-lid { transform-origin:240px 211px }
+.jewel .inner-lid { transform:scaleY(0) }
+.jewel .ring-rise { opacity:0;transform:translateY(35px) }
+.jewel .bow {transform-origin:240px 170px}
+.open-box .inner-lid { transform:scaleY(1) }
+.open-box .box-lid {opacity:0;pointer-events:none}
+.open-box:not(.unwrapping) .box-lid {visibility:hidden}
+.ring-scene:not(.open-box) :is(.inner-lid,.ring-rise) {visibility:hidden}
+.jewel-box{transform:scale(.81)}
+.open-box .jewel-box{filter:drop-shadow(0 0 25px #ff93bd50)}
+.ring-scene .jewel-box{margin-bottom:0}
+.ring-scene:after{display:none}
+.jewel .ring-star{opacity:.78}
+@media(prefers-reduced-motion:reduce){.ring-scene *{animation:none!important;transition:none!important}}
+.open-box .ring-rise { opacity:1;transform:translateY(0) }
+.open-box .gem-flash {transform:translateX(var(--shine,195px))}
+.unwrapping .bow {animation:untie .42s ease-out both}
+.unwrapping .box-lid {animation:unlid .48s .28s ease-in both}
+.unwrapping .inner-lid {animation:unfold .58s .70s cubic-bezier(.17,.77,.3,1.14) both}
+.unwrapping .ring-rise {animation:lift-ring .75s .76s cubic-bezier(.16,.9,.3,1.1) both}
+.unwrapping .gem-flash {animation:flare .86s 1.44s ease-in-out backwards}
+.unwrapping .ring-star {animation:sheen .8s 1.4s ease both}
+@keyframes untie{to{transform:translateY(-26px) scale(1.3,.75);opacity:0}}
+@keyframes unlid{0%{opacity:1;transform:none}85%{opacity:1}100%{opacity:0;transform:translateY(-70px) scale(.93,.09)}}
+@keyframes unfold{0%{transform:translateY(-70px) scale(.93,.09)}100%{transform:none}}
+@keyframes lift-ring{0%{opacity:0;transform:translateY(35px)}30%{opacity:1}100%{opacity:1;transform:none}}
+@keyframes flare{from{transform:translateX(0)}to{transform:translateX(195px)}}
+
+@keyframes sheen{from{opacity:0}50%{opacity:1}to{opacity:.6}}
+@media(min-width:850px){
+  .promise:has(.ring-scene){display:grid;grid-template-columns:.85fr 1.15fr;grid-template-rows:1fr 1fr;column-gap:4vw}
+  .promise:has(.ring-scene) h1{grid-area:1/1;align-self:end}
+  .ring-scene{display:contents}
+  .jewel-box{grid-area:1/2/3/3;justify-self:center;margin-bottom:0;width:min(100%,65svh)}
+  .ring-hint{grid-area:2/1}
+  .ring-scene:after{width:140vw;left:-22vw;bottom:calc(50% - min(25svh,18vw))}
+}
