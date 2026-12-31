@@ -1,7 +1,7 @@
 // Shared defaults. Put fork-specific changes in custom.js to keep future merges simple.
 // {name} and {from} will use recipient and sender, respectively.
 window.letter = {
-  recipient: "sayang",
+  recipient: "Aurel",
   sender: "aku",
   year: "2027",
   words: {
@@ -12,7 +12,7 @@ window.letter = {
   },
   coverNote: "Ada surat kecil buat kamu di awal tahun ini.",
   newYear: {
-    title: "Happy New Year, cantik",
+    title: "Happy New Year, {name}",
     text: "Hai, {name}.\n\nDari semua hal yang aku tunggu di tahun baru ini, salah satunya sederhana banget. Aku pengin denger kamu bilang, “Eh, aku mau cerita.”\n\nI’m all ears, buby. Ceritain yang seru, yang bikin capek, sampai hal kecil yang bikin kamu ketawa sendiri."
   },
   wish: "Semoga tahun ini lembut sama kamu. Semoga kita punya banyak waktu buat hal-hal kecil seperti itu.",
@@ -104,6 +104,12 @@ window.letter = {
     reveal: "Cincin kecil ini buat ngingetin aku sama janjiku ke kamu.",
     title: "My promise to you",
     text: "Princessku, aku janji bakal lebih sabar. Kalau kita beda pendapat, aku mau dengerin kamu sampai selesai sebelum aku jawab. Kalau aku butuh waktu buat tenang, aku akan bilang dan kita tentuin kapan lanjut ngobrol.\n\nAku tahu satu surat nggak cukup. Aku mau buktiin lewat caraku memperlakukan kamu, mulai hari ini."
+  },
+  rooftop: {
+    cross: "Slide the cat across", closer: "A little closer…",
+    windows: "Light the four windows", lift: "Hold to lift the lanterns",
+    wish: "Make a wish…", trace: "Trace the heart",
+    line: "I’d cross the whole city for you."
   },
   question: "Will u forgive me?",
   yes: {
